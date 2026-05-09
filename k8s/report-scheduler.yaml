@@ -1,0 +1,40 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: report-scheduler
+  namespace: dapr-demo
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: report-scheduler
+  template:
+    metadata:
+      labels:
+        app: report-scheduler
+      annotations:
+        dapr.io/enabled: "true"
+        dapr.io/app-id: "report-scheduler"
+        dapr.io/app-port: "8005"
+        dapr.io/app-protocol: "http"
+        dapr.io/config: "dapr-config"
+        dapr.io/log-as-json: "true"
+    spec:
+      containers:
+        - name: report-scheduler
+          image: localhost/dapr-demo/report-scheduler:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8005
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: report-scheduler
+  namespace: dapr-demo
+spec:
+  selector:
+    app: report-scheduler
+  ports:
+    - port: 8005
+      targetPort: 8005

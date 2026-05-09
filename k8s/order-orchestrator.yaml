@@ -1,0 +1,28 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: order-orchestrator
+  namespace: dapr-demo
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: order-orchestrator
+  template:
+    metadata:
+      labels:
+        app: order-orchestrator
+      annotations:
+        dapr.io/enabled: "true"
+        dapr.io/app-id: "order-orchestrator"
+        dapr.io/app-port: "0"
+        dapr.io/config: "dapr-config"
+        dapr.io/log-as-json: "true"
+    spec:
+      containers:
+        - name: order-orchestrator
+          image: localhost/dapr-demo/order-orchestrator:latest
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: DAPR_GRPC_ENDPOINT
+              value: "127.0.0.1:50001"

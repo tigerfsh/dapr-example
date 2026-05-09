@@ -1,0 +1,44 @@
+version: 1
+common:
+  resourcesPath: ./components
+apps:
+  - appID: inventory-service
+    appDirPath: ./services/inventory_service/
+    appProtocol: grpc
+    appPort: 50051
+    command: ["python", "app.py"]
+
+  - appID: payment-service
+    appDirPath: ./services/payment_service/
+    appProtocol: grpc
+    appPort: 50051
+    command: ["python", "app.py"]
+
+  - appID: flash-sale
+    appDirPath: ./services/flash_sale/
+    appPort: 8001
+    command: ["uvicorn", "app:app", "--port", "8001"]
+
+  - appID: order-orchestrator
+    appDirPath: ./services/order_orchestrator/
+    command: ["python", "app.py"]
+
+  - appID: notification-service
+    appDirPath: ./services/notification_service/
+    appPort: 8003
+    command: ["uvicorn", "app:app", "--port", "8003"]
+
+  - appID: warehouse-actor
+    appDirPath: ./services/warehouse_actor/
+    appPort: 8004
+    command: ["uvicorn", "app:actor_app", "--port", "8004"]
+
+  - appID: report-scheduler
+    appDirPath: ./services/report_scheduler/
+    appPort: 8005
+    command: ["uvicorn", "app:app", "--port", "8005"]
+
+  - appID: api-gateway
+    appDirPath: ./services/api_gateway/
+    appPort: 8000
+    command: ["uvicorn", "app:app", "--port", "8000"]

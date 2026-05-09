@@ -1,0 +1,40 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: warehouse-actor
+  namespace: dapr-demo
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: warehouse-actor
+  template:
+    metadata:
+      labels:
+        app: warehouse-actor
+      annotations:
+        dapr.io/enabled: "true"
+        dapr.io/app-id: "warehouse-actor"
+        dapr.io/app-port: "8004"
+        dapr.io/app-protocol: "http"
+        dapr.io/config: "dapr-config"
+        dapr.io/log-as-json: "true"
+    spec:
+      containers:
+        - name: warehouse-actor
+          image: localhost/dapr-demo/warehouse-actor:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8004
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: warehouse-actor
+  namespace: dapr-demo
+spec:
+  selector:
+    app: warehouse-actor
+  ports:
+    - port: 8004
+      targetPort: 8004

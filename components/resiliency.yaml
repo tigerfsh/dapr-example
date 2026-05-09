@@ -1,0 +1,35 @@
+apiVersion: dapr.io/v1alpha1
+kind: Resiliency
+metadata:
+  name: demo-resiliency
+spec:
+  policies:
+    retries:
+      defaultRetry:
+        policy: constant
+        duration: 1s
+        maxRetries: 3
+    circuitBreakers:
+      defaultCB:
+        maxRequests: 1
+        interval: 5s
+        timeout: 30s
+        trip: consecutiveFailures >= 5
+    timeouts:
+      defaultTimeout: 5s
+  targets:
+    apps:
+      inventory-service:
+        retry: defaultRetry
+        circuitBreaker: defaultCB
+      payment-service:
+        retry: defaultRetry
+    components:
+      statestore:
+        outbound:
+          retry: defaultRetry
+          timeout: defaultTimeout
+      pubsub:
+        outbound:
+          retry: defaultRetry
+          timeout: defaultTimeout

@@ -1,0 +1,19 @@
+[project]
+name = "dapr-example"
+version = "0.1.0"
+description = "Dapr Full Demo: Flash Sale + Smart Warehouse (10 Building Blocks, 35+ patterns)"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "dapr>=1.14.0",
+    "dapr-ext-fastapi>=1.14.0",
+    "dapr-ext-grpc>=1.14.0",
+    "dapr-ext-workflow>=1.14.0",
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.30.0",
+    "requests>=2.32.0",
+    "opentelemetry-api>=1.28.0",
+    "opentelemetry-sdk>=1.28.0",
+    "opentelemetry-exporter-otlp-proto-grpc>=1.28.0",
+    "opentelemetry-instrumentation-logging>=0.49b0",
+]
