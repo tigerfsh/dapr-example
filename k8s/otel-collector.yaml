@@ -49,14 +49,20 @@ data:
     exporters:
       debug:
         verbosity: detailed
-      otlphttp/jaeger:
-        endpoint: http://jaeger-collector:4318/v1/traces
+      otlphttp/openobserve:
+        endpoint: http://openobserve.dapr-demo.svc.cluster.local:5080/api/default
+        headers:
+          Authorization: Basic cm9vdEBleGFtcGxlLmNvbTpDb21wbGV4cGFzcyMxMjM=
     service:
       pipelines:
         traces:
           receivers: [otlp]
           processors: [batch]
-          exporters: [debug]
+          exporters: [debug, otlphttp/openobserve]
+        logs:
+          receivers: [otlp]
+          processors: [batch]
+          exporters: [debug, otlphttp/openobserve]
 ---
 apiVersion: v1
 kind: Service

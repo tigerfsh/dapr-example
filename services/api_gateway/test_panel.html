@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>Dapr 链路测试面板</title>
+<style>
+:root{--bg:#0f172a;--card:#1e293b;--border:#334155;--accent:#38bdf8;--green:#4ade80;--red:#f87171;--text:#e2e8f0;--muted:#94a3b8;--orange:#fb923c}
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:system-ui,sans-serif;background:var(--bg);color:var(--text);min-height:100vh}
+.header{background:linear-gradient(135deg,#1e293b,#0f172a);border-bottom:1px solid var(--border);padding:20px 24px}
+.header h1{font-size:24px;color:var(--accent)}
+.header p{color:var(--muted);margin-top:4px;font-size:14px}
+.container{max-width:1400px;margin:0 auto;padding:24px}
+.categories{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:24px}
+.cat-btn{padding:8px 16px;border:1px solid var(--border);border-radius:8px;background:var(--card);color:var(--muted);cursor:pointer;font-size:13px;transition:all .2s}
+.cat-btn:hover,.cat-btn.active{background:var(--accent);color:#0f172a;border-color:var(--accent)}
+.chain-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(420px,1fr));gap:16px}
+.chain-card{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:20px;transition:border-color .2s}
+.chain-card:hover{border-color:var(--accent)}
+.chain-title{display:flex;align-items:center;gap:10px;margin-bottom:6px}
+.chain-title .dot{width:10px;height:10px;border-radius:50%;flex-shrink:0}
+.chain-title h3{font-size:15px;font-weight:600}
+.chain-tag{display:inline-block;font-size:11px;padding:2px 8px;border-radius:4px;margin-bottom:8px;background:rgba(56,189,248,.15);color:var(--accent)}
+.chain-desc{font-size:13px;color:var(--muted);margin-bottom:14px;line-height:1.5}
+.params{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+.param-group{display:flex;flex-direction:column;gap:3px}
+.param-group label{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px}
+.param-group input,.param-group select{padding:6px 10px;border:1px solid var(--border);border-radius:6px;background:#0f172a;color:var(--text);font-size:13px;width:120px}
+.param-group input:focus{outline:none;border-color:var(--accent)}
+.actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.btn{padding:7px 16px;border:none;border-radius:6px;font-size:13px;font-weight:500;cursor:pointer;transition:all .15s}
+.btn-primary{background:var(--accent);color:#0f172a}
+.btn-primary:hover{opacity:.85}
+.btn-green{background:var(--green);color:#0f172a}
+.btn-green:hover{opacity:.85}
+.btn-stop{background:var(--red);color:#fff}
+.btn-stop:hover{opacity:.85}
+.auto-row{display:flex;align-items:center;gap:8px;margin-top:8px}
+.auto-row input{width:60px;padding:4px 6px;border:1px solid var(--border);border-radius:4px;background:#0f172a;color:var(--text);font-size:12px;text-align:center}
+.auto-row span{font-size:12px;color:var(--muted)}
+.result{background:#0f172a;border:1px solid var(--border);border-radius:6px;padding:10px;margin-top:10px;max-height:120px;overflow-y:auto}
+.result pre{font-size:11px;color:var(--green);white-space:pre-wrap;word-break:break-all;font-family:monospace}
+.result .error{color:var(--red)}
+.running-indicator{display:inline-flex;align-items:center;gap:4px;color:var(--orange);font-size:12px}
+.running-indicator .pulse{width:6px;height:6px;border-radius:50%;background:var(--orange);animation:pulse 1s infinite}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:0.4}}
+</style>
+</head>
+<body>
+<div class="header">
+  <h1>Dapr 分布式链路测试面板</h1>
+  <p>验证所有 Building Block 的 trace 数据是否正确上报到 OpenObserve</p>
+</div>
+<div class="container">
+<div class="categories" id="categories"></div>
+<div class="chain-grid" id="chains"></div>
+</div>
+<script>
+var CHAINS = [
+  {id:"svc-proxy",cat:"Service Invocation",dot:"#38bdf8",
+   title:"HTTP Proxy（服务调用）",desc:"api-gateway → Dapr HTTP → inventory-service",
+   method:"GET",url:"/products",
+   params:[]},
+  {id:"cart-add",cat:"State Management",dot:"#4ade80",
+   title:"Cart Add（状态保存 + TTL）",desc:"api-gateway → State Store (Redis) → 写入购物车，30分钟过期",
+   method:"POST",url:"/cart/add?user_id=$USER",
+   params:[{name:"item",label:"商品",def:"book"},{name:"quantity",label:"数量",def:"1"}]},
+  {id:"cart-get",cat:"State Management",dot:"#4ade80",
+   title:"Cart Get（状态读取）",desc:"从 Redis 读取购物车状态",
+   method:"GET",url:"/cart/$USER",
+   params:[]},
+  {id:"svc-grpc-check",cat:"Service Invocation",dot:"#38bdf8",
+   title:"Check Stock（gRPC 服务调用）",desc:"检查库存 via dapr gRPC",
+   method:"POST",url:"/test/inventory/check-stock",
+   params:[{name:"item",label:"商品",def:"book"},{name:"quantity",label:"数量",def:"5"}]},
+  {id:"svc-grpc-reserve",cat:"Service Invocation",dot:"#38bdf8",
+   title:"Reserve Stock（gRPC + 事务）",desc:"预留库存 + execute_state_transaction",
+   method:"POST",url:"/test/inventory/reserve-stock",
+   params:[{name:"item",label:"商品",def:"book"},{name:"quantity",label:"数量",def:"2"},{name:"order_id",label:"订单ID",def:"test-001"}]},
+  {id:"campaign-create",cat:"Pub/Sub + Lock",dot:"#fb923c",
+   title:"Create Campaign（秒杀活动 + Pub/Sub）",desc:"创建秒杀活动 → publish flash-sale.reminder (TTL)",
+   method:"POST",url:"/test/campaigns/create",
+   params:[{name:"campaign_id",label:"活动ID",def:"camp-001"},{name:"item",label:"商品",def:"book"},{name:"total_stock",label:"总库存",def:"20"},{name:"starts_in_seconds",label:"开始倒计时(秒)",def:"10"}]},
+  {id:"flash-join",cat:"Pub/Sub + Lock",dot:"#fb923c",
+   title:"Join Flash Sale（秒杀 + 分布式锁 + Pub/Sub）",desc:"分布式锁扣库存 → publish order.created → 触发 Workflow",
+   method:"POST",url:"/flash-sale/join",
+   params:[{name:"campaign_id",label:"活动ID",def:"camp-001"},{name:"item",label:"商品",def:"book"},{name:"quantity",label:"数量",def:"1"}]},
+  {id:"campaign-query",cat:"State Management",dot:"#4ade80",
+   title:"Query Active Campaigns（状态查询）",desc:"query_state 查询活跃活动",
+   method:"GET",url:"/test/campaigns/active",
+   params:[]},
+  {id:"campaign-end",cat:"Pub/Sub + Lock",dot:"#fb923c",
+   title:"End Campaign（Bulk Publish）",desc:"结束活动 → publish_bulk_event flash-sale.winners",
+   method:"POST",url:"/test/flash-sale/end/$CAMPAIGN",
+   params:[{name:"campaign_id",label:"活动ID",def:"camp-001"}]},
+  {id:"payment-process",cat:"Secrets + Crypto",dot:"#c084fc",
+   title:"Process Payment（Secrets + Encrypt）",desc:"获取 Secret → 加密卡号 → 保存支付状态",
+   method:"POST",url:"/test/payment/process",
+   params:[{name:"order_id",label:"订单ID",def:"test-001"},{name:"amount",label:"金额",def:"99.9"},{name:"card_number",label:"卡号",def:"4111111111111111"}]},
+  {id:"payment-refund",cat:"Secrets + Crypto",dot:"#c084fc",
+   title:"Refund（Decrypt + State Delete）",desc:"解密卡号后4位 → 退款 → delete_state",
+   method:"POST",url:"/test/payment/refund",
+   params:[{name:"order_id",label:"订单ID",def:"test-001"},{name:"amount",label:"金额",def:"99.9"}]},
+  {id:"report-trigger",cat:"Bindings + Lock",dot:"#facc15",
+   title:"Report Trigger（Input Binding + 分布式锁）",desc:"手动触发 cron-report → try_lock → 生成报告 → unlock",
+   method:"GET",url:"/test/report/trigger",
+   params:[]},
+  {id:"shelf-set-w",cat:"Actor",dot:"#f472b6",
+   title:"Shelf SetWeight（Actor 状态写入）",desc:"Actor 状态管理 → set_state → save_state",
+   method:"POST",url:"/test/warehouse/shelf/set-weight",
+   params:[{name:"shelf_id",label:"货架ID",def:"shelf-1"},{name:"weight",label:"重量(kg)",def:"25.5"}]},
+  {id:"shelf-get-w",cat:"Actor",dot:"#f472b6",
+   title:"Shelf GetWeight（Actor 状态读取）",desc:"从 Actor 状态恢复重量",
+   method:"GET",url:"/test/warehouse/shelf/get-weight?shelf_id=$SHELF",
+   params:[{name:"shelf_id",label:"货架ID",def:"shelf-1"}]},
+  {id:"shelf-set-t",cat:"Actor",dot:"#f472b6",
+   title:"Shelf SetTemperature（Actor 高温告警）",desc:"设温度>35 触发 Reminder → publish shelf.alert",
+   method:"POST",url:"/test/warehouse/shelf/set-temp",
+   params:[{name:"shelf_id",label:"货架ID",def:"shelf-1"},{name:"temperature",label:"温度",def:"38.0"}]},
+  {id:"shelf-get-t",cat:"Actor",dot:"#f472b6",
+   title:"Shelf GetTemperature",desc:"从 Actor 读取温度",
+   method:"GET",url:"/test/warehouse/shelf/get-temp?shelf_id=$SHELF",
+   params:[{name:"shelf_id",label:"货架ID",def:"shelf-1"}]},
+  {id:"shelf-scan",cat:"Actor",dot:"#f472b6",
+   title:"Shelf OnProductScan（Actor Reentrancy）",desc:"扫码 → 自调用 IncrementViewCount（Reentrancy 模式）",
+   method:"POST",url:"/test/warehouse/shelf/scan",
+   params:[{name:"shelf_id",label:"货架ID",def:"shelf-1"},{name:"product",label:"商品",def:"phone"}]},
+  {id:"sales-inc",cat:"Actor",dot:"#f472b6",
+   title:"ProductSales Increment（Actor 计数器）",desc:"单线程 Actor 计数器 → increment_sales",
+   method:"POST",url:"/test/warehouse/sales/increment",
+   params:[{name:"product_id",label:"商品ID",def:"phone"},{name:"quantity",label:"数量",def:"3"}]},
+  {id:"sales-get",cat:"Actor",dot:"#f472b6",
+   title:"ProductSales Get（Actor 状态读取）",desc:"读取商品累计销量",
+   method:"GET",url:"/test/warehouse/sales/get?product_id=$PRODUCT",
+   params:[{name:"product_id",label:"商品ID",def:"phone"}]}
+];
+
+var cats = [];
+var catSet = {};
+for (var i = 0; i < CHAINS.length; i++) {
+  var c = CHAINS[i].cat;
+  if (!catSet[c]) { catSet[c] = true; cats.push(c); }
+}
+
+var activeCat = null;
+var runningTimers = {};
+
+function renderCat() {
+  var el = document.getElementById("categories");
+  var html = '<button class="cat-btn active" onclick="filterCat(null)">全部 (' + CHAINS.length + ')</button>';
+  for (var i = 0; i < cats.length; i++) {
+    html += '<button class="cat-btn" onclick="filterCat(\'' + cats[i] + '\')">' + cats[i] + '</button>';
+  }
+  el.innerHTML = html;
+}
+
+function filterCat(c) {
+  activeCat = c;
+  var btns = document.querySelectorAll(".cat-btn");
+  for (var i = 0; i < btns.length; i++) {
+    btns[i].classList.remove("active");
+  }
+  if (!c) {
+    btns[0].classList.add("active");
+  } else {
+    for (var i = 0; i < btns.length; i++) {
+      if (btns[i].textContent.indexOf(c) === 0) {
+        btns[i].classList.add("active");
+        break;
+      }
+    }
+  }
+  renderChains();
+}
+
+function renderChains() {
+  var chains = activeCat ? [] : CHAINS.slice();
+  if (activeCat) {
+    for (var i = 0; i < CHAINS.length; i++) {
+      if (CHAINS[i].cat === activeCat) chains.push(CHAINS[i]);
+    }
+  } else {
+    chains = CHAINS.slice();
+  }
+
+  var grid = document.getElementById("chains");
+  var html = "";
+  for (var ci = 0; ci < chains.length; ci++) {
+    var c = chains[ci];
+    var paramInputs = "";
+    for (var pi = 0; pi < c.params.length; pi++) {
+      var p = c.params[pi];
+      paramInputs += '<div class="param-group"><label>' + p.label + '</label><input id="' + c.id + '-' + p.name + '" value="' + p.def + '" size="10"></div>';
+    }
+    var hasAuto = c.method === "POST" || c.method === "GET";
+    html += '<div class="chain-card">' +
+      '<div class="chain-title"><div class="dot" style="background:' + c.dot + '"></div><h3>' + c.title + '</h3></div>' +
+      '<div class="chain-tag">' + c.cat + '</div>' +
+      '<div class="chain-desc">' + c.desc + '</div>' +
+      '<div class="params">' + paramInputs + '</div>' +
+      '<div class="actions">' +
+        '<button class="btn btn-primary" onclick="triggerManual(\'' + c.id + '\')">手动触发</button>';
+    if (hasAuto) {
+      html += '<button class="btn btn-green" onclick="startAuto(\'' + c.id + '\')">自动触发</button>' +
+        '<button class="btn btn-stop" onclick="stopAuto(\'' + c.id + '\')">停止</button>' +
+        '<div class="auto-row"><span>次数:</span><input id="' + c.id + '-count" value="5" size="4"><span>间隔:</span><input id="' + c.id + '-interval" value="2" size="4"><span>s</span></div>';
+    }
+    html += '</div>' +
+      '<div id="' + c.id + '-indicator" style="display:none;margin-top:4px" class="running-indicator"><span class="pulse"></span><span id="' + c.id + '-prog"></span></div>' +
+      '<div class="result" id="' + c.id + '-result"><pre>等待触发...</pre></div>' +
+    '</div>';
+  }
+  grid.innerHTML = html;
+}
+
+function getVal(id, name) {
+  var el = document.getElementById(id + "-" + name);
+  return el ? el.value : "";
+}
+
+function buildUrl(c) {
+  var u = c.url;
+  if (u.indexOf("$USER") >= 0) u = u.replace("$USER", "demo_user");
+  if (u.indexOf("$CAMPAIGN") >= 0) u = u.replace("$CAMPAIGN", getVal(c.id, "campaign_id") || "camp-001");
+  if (u.indexOf("$SHELF") >= 0) u = u.replace("$SHELF", getVal(c.id, "shelf_id") || "shelf-1");
+  if (u.indexOf("$PRODUCT") >= 0) u = u.replace("$PRODUCT", getVal(c.id, "product_id") || "phone");
+  return u;
+}
+
+function buildBody(c) {
+  if (c.params.length === 0) return null;
+  var body = {};
+  for (var i = 0; i < c.params.length; i++) {
+    var p = c.params[i];
+    body[p.name] = getVal(c.id, p.name);
+  }
+  return body;
+}
+
+async function callApi(c) {
+  var url = buildUrl(c);
+  var opts = {method: c.method, headers: {"Content-Type": "application/json"}};
+  if (c.method === "POST") opts.body = JSON.stringify(buildBody(c));
+  var start = Date.now();
+  var resp = await fetch(url, opts);
+  var elapsed = Date.now() - start;
+  var text;
+  try { text = JSON.stringify(await resp.json(), null, 2); } catch(e) { text = await resp.text(); }
+  return {status: resp.status, elapsed: elapsed, text: text};
+}
+
+function showResult(id, data, isError) {
+  var el = document.getElementById(id + "-result");
+  el.innerHTML = '<pre class="' + (isError ? 'error' : '') + '">[' + new Date().toLocaleTimeString() + '] ' +
+    (isError ? 'ERROR: ' : '') + 'HTTP ' + data.status + ' (' + data.elapsed + 'ms)\n' + data.text + '</pre>';
+}
+
+async function triggerManual(id) {
+  var found = null;
+  for (var i = 0; i < CHAINS.length; i++) {
+    if (CHAINS[i].id === id) { found = CHAINS[i]; break; }
+  }
+  if (!found) return;
+  try {
+    var r = await callApi(found);
+    showResult(id, r, r.status >= 400);
+  } catch(e) {
+    showResult(id, {status: "ERR", elapsed: 0, text: e.message}, true);
+  }
+}
+
+function startAuto(id) {
+  var found = null;
+  for (var i = 0; i < CHAINS.length; i++) {
+    if (CHAINS[i].id === id) { found = CHAINS[i]; break; }
+  }
+  if (!found) return;
+  var max = parseInt(getVal(id, "count")) || 5;
+  var interval = (parseFloat(getVal(id, "interval")) || 2) * 1000;
+  if (runningTimers[id]) clearInterval(runningTimers[id]);
+  var executed = 0;
+  document.getElementById(id + "-indicator").style.display = "block";
+  var progEl = document.getElementById(id + "-prog");
+  progEl.textContent = "0/" + max;
+  runningTimers[id] = setInterval(async function() {
+    executed++;
+    progEl.textContent = executed + "/" + max;
+    try {
+      var r = await callApi(found);
+      showResult(id, r, r.status >= 400);
+    } catch(e) {
+      showResult(id, {status: "ERR", elapsed: 0, text: e.message}, true);
+    }
+    if (executed >= max) {
+      clearInterval(runningTimers[id]);
+      delete runningTimers[id];
+      document.getElementById(id + "-indicator").style.display = "none";
+    }
+  }, interval);
+}
+
+function stopAuto(id) {
+  if (runningTimers[id]) {
+    clearInterval(runningTimers[id]);
+    delete runningTimers[id];
+  }
+  document.getElementById(id + "-indicator").style.display = "none";
+}
+
+renderCat();
+renderChains();
+</script>
+</body>
+</html>
