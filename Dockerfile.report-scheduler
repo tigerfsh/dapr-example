@@ -2,6 +2,6 @@ FROM python:3.12-slim
 WORKDIR /app
 COPY services/shared /app/shared
 COPY services/report_scheduler/requirements.txt /app/
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir -i https://pypi.tuna.tsinghua.edu.cn/simple -r requirements.txt
 COPY services/report_scheduler/app.py /app/
 CMD ["uvicorn", "app:app", "--host", "0.0.0.0", "--port", "8005"]
