@@ -22,7 +22,7 @@ spec:
     spec:
       containers:
         - name: flash-sale
-          image: localhost/dapr-demo/flash-sale:latest
+          image: localhost/dapr-demo/flash-sale:v2
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 8001

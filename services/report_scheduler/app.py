@@ -31,8 +31,11 @@ LOCKSTORE = "lockstore"
 
 
 @app.post("/cron-report")
-async def on_cron_report_trigger(request: Request):
-    event_data = await request.json()
+async def cron_report_handler(request: Request):
+    return await _generate_report()
+
+
+async def _generate_report():
     with tracer().start_as_current_span("generate_report"):
         client_id = f"report-worker-{uuid.uuid4().hex[:4]}"
 
@@ -57,6 +60,7 @@ async def on_cron_report_trigger(request: Request):
                     })
                     client.save_state(store_name=STORE, key=report_id, value=report_data)
                     log.info("Report generated: %s", report_id)
+                    return {"report_id": report_id, "status": "generated"}
                 finally:
                     client.unlock(store_name=LOCKSTORE, resource_id="daily-report-job", lock_owner=client_id)
         except Exception as e:

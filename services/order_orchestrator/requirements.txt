@@ -1,5 +1,5 @@
-dapr-ext-workflow>=1.14.0
-dapr>=1.14.0
+dapr-ext-workflow>=1.17.0
+dapr>=1.17.0
 opentelemetry-api>=1.28.0
 opentelemetry-sdk>=1.28.0
 opentelemetry-exporter-otlp-proto-grpc>=1.28.0

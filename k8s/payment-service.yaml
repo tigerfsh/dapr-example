@@ -22,7 +22,7 @@ spec:
     spec:
       containers:
         - name: payment-service
-          image: localhost/dapr-demo/payment-service:latest
+          image: localhost/dapr-demo/payment-service:v2
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 50051

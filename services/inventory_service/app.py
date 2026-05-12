@@ -32,7 +32,7 @@ _initial_inventory = {"book": 100, "phone": 50, "laptop": 30}
 @app.method(name="check_stock")
 def check_stock(request: InvokeMethodRequest) -> InvokeMethodResponse:
     data = json.loads(request.text())
-    item, quantity = data["item"], data["quantity"]
+    item, quantity = data["item"], int(data["quantity"])
 
     with tracer().start_as_current_span("check_stock"):
         from dapr.clients import DaprClient
@@ -48,10 +48,12 @@ def check_stock(request: InvokeMethodRequest) -> InvokeMethodResponse:
 @app.method(name="reserve_stock")
 def reserve_stock(request: InvokeMethodRequest) -> InvokeMethodResponse:
     data = json.loads(request.text())
-    item, quantity, order_id = data["item"], data["quantity"], data.get("order_id", "unknown")
+    item, quantity, order_id = data["item"], int(data["quantity"]), data.get("order_id", "unknown")
 
     with tracer().start_as_current_span("reserve_stock"):
         from dapr.clients import DaprClient
+        from dapr.clients.grpc._request import TransactionalStateOperation, TransactionOperationType
+
         with DaprClient() as client:
             inv_key = f"inventory:{item}"
             resp = client.get_state(store_name=STORE, key=inv_key)
@@ -66,8 +68,16 @@ def reserve_stock(request: InvokeMethodRequest) -> InvokeMethodResponse:
             client.execute_state_transaction(
                 store_name=STORE,
                 operations=[
-                    {"operation": "upsert", "request": {"key": inv_key, "value": json.dumps({"item": item, "count": stock - quantity})}},
-                    {"operation": "upsert", "request": {"key": f"order:{order_id}:reserve", "value": json.dumps({"item": item, "quantity": quantity, "reserved": True})}},
+                    TransactionalStateOperation(
+                        operation_type=TransactionOperationType.upsert,
+                        key=inv_key,
+                        data=json.dumps({"item": item, "count": stock - quantity}),
+                    ),
+                    TransactionalStateOperation(
+                        operation_type=TransactionOperationType.upsert,
+                        key=f"order:{order_id}:reserve",
+                        data=json.dumps({"item": item, "quantity": quantity, "reserved": True}),
+                    ),
                 ],
             )
             log.info("TX: reserved %d %s for %s, remaining=%d", quantity, item, order_id, stock - quantity)

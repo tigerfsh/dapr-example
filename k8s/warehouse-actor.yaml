@@ -22,7 +22,7 @@ spec:
     spec:
       containers:
         - name: warehouse-actor
-          image: localhost/dapr-demo/warehouse-actor:latest
+          image: localhost/dapr-demo/warehouse-actor:v2
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 8004

@@ -21,7 +21,7 @@ spec:
     spec:
       containers:
         - name: order-orchestrator
-          image: localhost/dapr-demo/order-orchestrator:latest
+          image: localhost/dapr-demo/order-orchestrator:v2
           imagePullPolicy: IfNotPresent
           env:
             - name: DAPR_GRPC_ENDPOINT

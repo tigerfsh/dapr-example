@@ -22,7 +22,7 @@ spec:
     spec:
       containers:
         - name: api-gateway
-          image: localhost/dapr-demo/api-gateway:latest
+          image: localhost/dapr-demo/api-gateway:v2
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 8000

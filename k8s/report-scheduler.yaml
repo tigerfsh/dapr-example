@@ -22,7 +22,7 @@ spec:
     spec:
       containers:
         - name: report-scheduler
-          image: localhost/dapr-demo/report-scheduler:latest
+          image: localhost/dapr-demo/report-scheduler:v2
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 8005

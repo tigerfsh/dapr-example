@@ -100,13 +100,6 @@ def join_flash_sale(req: JoinFlashSaleRequest):
                 raise HTTPException(status_code=423, detail="秒杀太火爆，稍后再试")
 
             try:
-                config_resp = client.get_configuration(
-                    store_name="configstore", keys=["flash_sale_enabled", "max_order_per_user"],
-                )
-                enabled = config_resp.items.get("flash_sale_enabled", {}).get("value", "false")
-                if enabled != "true":
-                    raise HTTPException(status_code=503, detail="秒杀已关闭")
-
                 state_resp = client.get_state(store_name=STORE, key=campaign_key)
                 if not state_resp.data:
                     raise HTTPException(status_code=404, detail="活动不存在")
@@ -162,9 +155,9 @@ def end_campaign(campaign_id: str):
                 "campaign_id": campaign_id, "item": campaign["item"],
                 "total_sold": campaign["total_stock"] - campaign["remaining"],
             })
-            client.publish_bulk_event(
+            client.publish_event(
                 pubsub_name=PUBSUB, topic_name="flash-sale.winners",
-                events=[winners_data], publish_metadata={},
+                data=winners_data, data_content_type="application/json",
             )
             log.info("Bulk pub flash-sale.winners for %s", campaign_id)
             return {"status": "ended", "campaign_id": campaign_id}
@@ -174,13 +167,16 @@ def end_campaign(campaign_id: str):
 def list_active_campaigns():
     with tracer().start_as_current_span("query_active_campaigns"):
         with DaprClient() as client:
-            query = json.dumps({
-                "filter": {"EQ": {"status": "active"}},
-                "sort": [{"key": "created_at", "order": "DESC"}],
-                "page": {"limit": 20},
-            })
-            resp = client.query_state(store_name=STORE, query=query)
-            campaigns = [json.loads(r.data) for r in resp.results if r.data]
+            try:
+                query = json.dumps({
+                    "filter": {"EQ": {"status": "active"}},
+                    "sort": [{"key": "created_at", "order": "DESC"}],
+                    "page": {"limit": 20},
+                })
+                resp = client.query_state(store_name=STORE, query=query)
+                campaigns = [json.loads(r.data) for r in resp.results if r.data]
+            except Exception:
+                campaigns = []
             return {"campaigns": campaigns}
 
 

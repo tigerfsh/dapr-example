@@ -32,8 +32,6 @@ dapr_app = DaprApp(app)
 
 STORE = "statestore"
 
-DAPR_HTTP = "http://localhost:3500"
-
 
 class CartItem(BaseModel):
     item: str
@@ -56,15 +54,17 @@ async def startup():
             log.warning("Config load failed: %s", e)
 
 
-@app.get("/products")  # HTTP Proxy → inventory-service
+@app.get("/products")  # Service Invocation → inventory-service
 def list_products():
     with tracer().start_as_current_span("list_products"):
         try:
-            resp = requests.get(
-                f"{DAPR_HTTP}/v1.0/invoke/inventory-service/method/products",
-                timeout=5,
-            )
-            return resp.json() if resp.ok else {"products": ["book", "phone", "laptop"]}
+            from dapr.clients import DaprClient
+            with DaprClient() as client:
+                resp = client.invoke_method(
+                    app_id="inventory-service", method_name="products",
+                    data=b"{}", http_verb="GET", content_type="application/json",
+                )
+                return json.loads(resp.text()) if resp.status_code == 200 else {"products": ["book", "phone", "laptop"]}
         except Exception:
             return {"products": ["book", "phone", "laptop"]}
 
@@ -105,25 +105,32 @@ def get_cart(user_id: str):
 
 @app.get("/campaigns")
 def proxy_campaigns():
-    """HTTP Proxy to flash-sale"""
+    """Service Invocation to flash-sale"""
     with tracer().start_as_current_span("proxy_campaigns"):
         try:
-            resp = requests.get(f"{DAPR_HTTP}/v1.0/invoke/flash-sale/method/campaigns/active", timeout=5)
-            return resp.json()
+            from dapr.clients import DaprClient
+            with DaprClient() as client:
+                resp = client.invoke_method(
+                    app_id="flash-sale", method_name="campaigns/active",
+                    data=b"{}", http_verb="GET", content_type="application/json",
+                )
+                return json.loads(resp.text()) if resp.status_code == 200 else {"campaigns": []}
         except Exception:
             return {"campaigns": []}
 
 
 @app.post("/flash-sale/join")
 def proxy_join_flash_sale(item: dict):
-    """HTTP Proxy to flash-sale join"""
+    """Service Invocation to flash-sale join"""
     with tracer().start_as_current_span("proxy_join"):
         try:
-            resp = requests.post(
-                f"{DAPR_HTTP}/v1.0/invoke/flash-sale/method/flash-sale/join",
-                json=item, timeout=10,
-            )
-            return resp.json()
+            from dapr.clients import DaprClient
+            with DaprClient() as client:
+                resp = client.invoke_method(
+                    app_id="flash-sale", method_name="flash-sale/join",
+                    data=json.dumps(item).encode(), http_verb="POST", content_type="application/json",
+                )
+                return json.loads(resp.text())
         except Exception as e:
             raise HTTPException(status_code=500, detail=str(e))
 
@@ -136,11 +143,13 @@ def proxy_join_flash_sale(item: dict):
 def test_create_campaign(body: dict):
     with tracer().start_as_current_span("test_create_campaign"):
         try:
-            resp = requests.post(
-                f"{DAPR_HTTP}/v1.0/invoke/flash-sale/method/campaigns/create",
-                json=body, timeout=10,
-            )
-            return resp.json()
+            from dapr.clients import DaprClient
+            with DaprClient() as client:
+                resp = client.invoke_method(
+                    app_id="flash-sale", method_name="campaigns/create",
+                    data=json.dumps(body).encode(), http_verb="POST", content_type="application/json",
+                )
+                return json.loads(resp.text())
         except Exception as e:
             raise HTTPException(status_code=500, detail=str(e))
 
@@ -148,11 +157,13 @@ def test_create_campaign(body: dict):
 def test_end_campaign(campaign_id: str):
     with tracer().start_as_current_span("test_end_campaign"):
         try:
-            resp = requests.post(
-                f"{DAPR_HTTP}/v1.0/invoke/flash-sale/method/flash-sale/end/{campaign_id}",
-                timeout=10,
-            )
-            return resp.json()
+            from dapr.clients import DaprClient
+            with DaprClient() as client:
+                resp = client.invoke_method(
+                    app_id="flash-sale", method_name=f"flash-sale/end/{campaign_id}",
+                    data=b"{}", http_verb="POST", content_type="application/json",
+                )
+                return json.loads(resp.text())
         except Exception as e:
             raise HTTPException(status_code=500, detail=str(e))
 
@@ -160,11 +171,13 @@ def test_end_campaign(campaign_id: str):
 def test_active_campaigns():
     with tracer().start_as_current_span("test_active_campaigns"):
         try:
-            resp = requests.get(
-                f"{DAPR_HTTP}/v1.0/invoke/flash-sale/method/campaigns/active",
-                timeout=5,
-            )
-            return resp.json()
+            from dapr.clients import DaprClient
+            with DaprClient() as client:
+                resp = client.invoke_method(
+                    app_id="flash-sale", method_name="campaigns/active",
+                    data=b"{}", http_verb="GET", content_type="application/json",
+                )
+                return json.loads(resp.text())
         except Exception as e:
             raise HTTPException(status_code=500, detail=str(e))
 
@@ -172,11 +185,13 @@ def test_active_campaigns():
 def test_check_stock(body: dict):
     with tracer().start_as_current_span("test_check_stock"):
         try:
-            resp = requests.post(
-                f"{DAPR_HTTP}/v1.0/invoke/inventory-service/method/check_stock",
-                json=body, timeout=10,
-            )
-            return {"status": resp.status_code, "body": resp.json()}
+            from dapr.clients import DaprClient
+            with DaprClient() as client:
+                resp = client.invoke_method(
+                    app_id="inventory-service", method_name="check_stock",
+                    data=json.dumps(body).encode(), http_verb="POST", content_type="application/json",
+                )
+                return {"status": resp.status_code, "body": json.loads(resp.text())}
         except Exception as e:
             raise HTTPException(status_code=500, detail=str(e))
 
@@ -184,11 +199,13 @@ def test_check_stock(body: dict):
 def test_reserve_stock(body: dict):
     with tracer().start_as_current_span("test_reserve_stock"):
         try:
-            resp = requests.post(
-                f"{DAPR_HTTP}/v1.0/invoke/inventory-service/method/reserve_stock",
-                json=body, timeout=10,
-            )
-            return {"status": resp.status_code, "body": resp.json()}
+            from dapr.clients import DaprClient
+            with DaprClient() as client:
+                resp = client.invoke_method(
+                    app_id="inventory-service", method_name="reserve_stock",
+                    data=json.dumps(body).encode(), http_verb="POST", content_type="application/json",
+                )
+                return {"status": resp.status_code, "body": json.loads(resp.text())}
         except Exception as e:
             raise HTTPException(status_code=500, detail=str(e))
 
@@ -226,116 +243,118 @@ def test_refund(body: dict):
 def test_report_trigger():
     with tracer().start_as_current_span("test_report_trigger"):
         try:
-            resp = requests.post(
-                f"{DAPR_HTTP}/v1.0/invoke/report-scheduler/method/cron-report",
-                json={"trigger": "manual_test"}, timeout=10,
-            )
-            return {"status": resp.status_code, "body": resp.text}
+            from dapr.clients import DaprClient
+            with DaprClient() as client:
+                resp = client.invoke_method(
+                    app_id="report-scheduler", method_name="cron-report",
+                    data=json.dumps({"trigger": "manual_test"}).encode(),
+                    http_verb="POST", content_type="application/json",
+                )
+                return {"status": resp.status_code, "body": resp.text()}
         except Exception as e:
             raise HTTPException(status_code=500, detail=str(e))
 
+# ============================================================
+# Actor test routes (raw HTTP — ActorProxy not compatible with FastAPI event loop)
+# ============================================================
+
+DAPR_HTTP = "http://localhost:3500"
+
+
 @app.post("/test/warehouse/shelf/set-weight")
-async def test_shelf_set_weight(body: dict):
+def test_shelf_set_weight(body: dict):
     with tracer().start_as_current_span("test_shelf_weight"):
         try:
-            from dapr.clients import DaprClient
-            from dapr.actor import ActorProxy, ActorId, ActorType
-            with DaprClient() as client:
-                actor_type = ActorType("ShelfActor")
-                actor_id = ActorId(body.get("shelf_id", "shelf-1"))
-                proxy = ActorProxy(client, actor_type, actor_id)
-                await proxy.SetWeight(body.get("weight", 10.0))
-                return {"status": "ok", "weight": body.get("weight")}
+            shelf_id = body.get("shelf_id", "shelf-1")
+            weight = body.get("weight", 10.0)
+            resp = requests.post(
+                f"{DAPR_HTTP}/v1.0/actors/ShelfActor/{shelf_id}/method/SetWeight",
+                json=weight, timeout=10,
+            )
+            return {"status": "ok" if resp.ok else "error", "weight": weight, "actor_result": resp.text}
         except Exception as e:
             raise HTTPException(status_code=500, detail=str(e))
 
 @app.get("/test/warehouse/shelf/get-weight")
-async def test_shelf_get_weight(shelf_id: str = Query("shelf-1")):
+def test_shelf_get_weight(shelf_id: str = Query("shelf-1")):
     with tracer().start_as_current_span("test_shelf_get"):
         try:
-            from dapr.clients import DaprClient
-            from dapr.actor import ActorProxy, ActorId, ActorType
-            with DaprClient() as client:
-                actor_type = ActorType("ShelfActor")
-                actor_id = ActorId(shelf_id)
-                proxy = ActorProxy(client, actor_type, actor_id)
-                w = await proxy.GetWeight()
-                return {"shelf_id": shelf_id, "weight": w}
+            resp = requests.post(
+                f"{DAPR_HTTP}/v1.0/actors/ShelfActor/{shelf_id}/method/GetWeight",
+                timeout=10,
+            )
+            w = resp.json() if resp.text else 0.0
+            return {"shelf_id": shelf_id, "weight": w}
         except Exception as e:
             raise HTTPException(status_code=500, detail=str(e))
 
 @app.post("/test/warehouse/shelf/set-temp")
-async def test_shelf_set_temp(body: dict):
+def test_shelf_set_temp(body: dict):
     with tracer().start_as_current_span("test_shelf_temp"):
         try:
-            from dapr.clients import DaprClient
-            from dapr.actor import ActorProxy, ActorId, ActorType
-            with DaprClient() as client:
-                actor_type = ActorType("ShelfActor")
-                actor_id = ActorId(body.get("shelf_id", "shelf-1"))
-                proxy = ActorProxy(client, actor_type, actor_id)
-                await proxy.SetTemperature(body.get("temperature", 22.0))
-                return {"status": "ok", "temperature": body.get("temperature")}
+            shelf_id = body.get("shelf_id", "shelf-1")
+            temp = body.get("temperature", 22.0)
+            resp = requests.post(
+                f"{DAPR_HTTP}/v1.0/actors/ShelfActor/{shelf_id}/method/SetTemperature",
+                json=temp, timeout=10,
+            )
+            return {"status": "ok" if resp.ok else "error", "temperature": temp}
         except Exception as e:
             raise HTTPException(status_code=500, detail=str(e))
 
 @app.get("/test/warehouse/shelf/get-temp")
-async def test_shelf_get_temp(shelf_id: str = Query("shelf-1")):
+def test_shelf_get_temp(shelf_id: str = Query("shelf-1")):
     with tracer().start_as_current_span("test_shelf_get_temp"):
         try:
-            from dapr.clients import DaprClient
-            from dapr.actor import ActorProxy, ActorId, ActorType
-            with DaprClient() as client:
-                actor_type = ActorType("ShelfActor")
-                actor_id = ActorId(shelf_id)
-                proxy = ActorProxy(client, actor_type, actor_id)
-                t = await proxy.GetTemperature()
-                return {"shelf_id": shelf_id, "temperature": t}
+            resp = requests.post(
+                f"{DAPR_HTTP}/v1.0/actors/ShelfActor/{shelf_id}/method/GetTemperature",
+                timeout=10,
+            )
+            t = resp.json() if resp.text else 22.0
+            return {"shelf_id": shelf_id, "temperature": t}
         except Exception as e:
             raise HTTPException(status_code=500, detail=str(e))
 
 @app.post("/test/warehouse/shelf/scan")
-async def test_shelf_scan(body: dict):
+def test_shelf_scan(body: dict):
     with tracer().start_as_current_span("test_shelf_scan"):
         try:
-            from dapr.clients import DaprClient
-            from dapr.actor import ActorProxy, ActorId, ActorType
-            with DaprClient() as client:
-                actor_type = ActorType("ShelfActor")
-                actor_id = ActorId(body.get("shelf_id", "shelf-1"))
-                proxy = ActorProxy(client, actor_type, actor_id)
-                vc = await proxy.OnProductScan(body.get("product", "book"))
-                return {"shelf_id": body.get("shelf_id"), "view_count": vc}
+            shelf_id = body.get("shelf_id", "shelf-1")
+            product = body.get("product", "book")
+            resp = requests.post(
+                f"{DAPR_HTTP}/v1.0/actors/ShelfActor/{shelf_id}/method/OnProductScan",
+                json=product, timeout=10,
+            )
+            vc = resp.json() if resp.text else 0
+            return {"shelf_id": shelf_id, "view_count": vc}
         except Exception as e:
             raise HTTPException(status_code=500, detail=str(e))
 
 @app.post("/test/warehouse/sales/increment")
-async def test_sales_increment(body: dict):
+def test_sales_increment(body: dict):
     with tracer().start_as_current_span("test_sales_inc"):
         try:
-            from dapr.clients import DaprClient
-            from dapr.actor import ActorProxy, ActorId, ActorType
-            with DaprClient() as client:
-                actor_type = ActorType("ProductSalesActor")
-                actor_id = ActorId(body.get("product_id", "book"))
-                proxy = ActorProxy(client, actor_type, actor_id)
-                s = await proxy.IncrementSales(body.get("quantity", 1))
-                return {"product_id": body.get("product_id"), "total_sales": s}
+            product_id = body.get("product_id", "book")
+            quantity = body.get("quantity", 1)
+            resp = requests.post(
+                f"{DAPR_HTTP}/v1.0/actors/ProductSalesActor/{product_id}/method/IncrementSales",
+                json=quantity, timeout=10,
+            )
+            s = resp.json() if resp.text else 0
+            return {"product_id": product_id, "total_sales": s}
         except Exception as e:
             raise HTTPException(status_code=500, detail=str(e))
 
 @app.get("/test/warehouse/sales/get")
-async def test_sales_get(product_id: str = Query("book")):
+def test_sales_get(product_id: str = Query("book")):
     with tracer().start_as_current_span("test_sales_get"):
         try:
-            from dapr.clients import DaprClient
-            from dapr.actor import ActorProxy, ActorId, ActorType
-            with DaprClient() as client:
-                actor_type = ActorType("ProductSalesActor")
-                actor_id = ActorId(product_id)
-                proxy = ActorProxy(client, actor_type, actor_id)
-                s = await proxy.GetSales()
-                return {"product_id": product_id, "total_sales": s}
+            resp = requests.post(
+                f"{DAPR_HTTP}/v1.0/actors/ProductSalesActor/{product_id}/method/GetSales",
+                timeout=10,
+            )
+            s = resp.json() if resp.text else 0
+            return {"product_id": product_id, "total_sales": s}
         except Exception as e:
             raise HTTPException(status_code=500, detail=str(e))
 

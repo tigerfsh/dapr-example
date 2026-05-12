@@ -16,6 +16,7 @@ import json
 import logging
 import sys
 import os
+from datetime import timedelta
 
 sys.path.insert(0, os.path.dirname(__file__))
 from shared.observability import init_observability
@@ -25,34 +26,22 @@ init_observability("warehouse-actor")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(name)s] [trace:%(otelTraceID)s] %(levelname)s: %(message)s")
 log = logging.getLogger("warehouse")
 
-from dapr.actor import Actor, Remindable, actormethod, ActorInterface  # noqa: E402
+from dapr.actor import Actor, Remindable  # noqa: E402
 
 PUBSUB = "pubsub"
 
-
-class ShelfActorInterface(ActorInterface):
-    @actormethod(name="SetWeight")
-    async def set_weight(self, weight: float) -> None: ...
-
-    @actormethod(name="GetWeight")
-    async def get_weight(self) -> float: ...
-
-    @actormethod(name="SetTemperature")
-    async def set_temperature(self, temp: float) -> None: ...
-
-    @actormethod(name="GetTemperature")
-    async def get_temperature(self) -> float: ...
-
-    @actormethod(name="OnProductScan")
-    async def on_product_scan(self, product: str) -> int: ...
-
-    @actormethod(name="IncrementViewCount")
-    async def increment_view_count(self) -> int: ...
+from shared.actor_interfaces import ShelfActorInterface, ProductSalesInterface
 
 
 class ShelfActor(Actor, ShelfActorInterface, Remindable):
     async def _on_activate(self):
         log.info("ShelfActor %s activated", self.id.id)
+        await self.register_reminder(
+            "health_check",
+            b"health_check_state",
+            timedelta(seconds=60),
+            timedelta(seconds=60),
+        )
 
     async def set_weight(self, weight: float) -> None:
         await self._state_manager.set_state("weight", weight)
@@ -105,14 +94,6 @@ class ShelfActor(Actor, ShelfActorInterface, Remindable):
         log.info("ShelfActor %s deactivated", self.id.id)
 
 
-class ProductSalesInterface(ActorInterface):
-    @actormethod(name="IncrementSales")
-    async def increment_sales(self, quantity: int) -> int: ...
-
-    @actormethod(name="GetSales")
-    async def get_sales(self) -> int: ...
-
-
 class ProductSalesActor(Actor, ProductSalesInterface):
     async def _on_activate(self):
         log.info("ProductSalesActor %s activated", self.id.id)
@@ -136,6 +117,7 @@ class ProductSalesActor(Actor, ProductSalesInterface):
 
 from fastapi import FastAPI  # noqa: E402
 from dapr.ext.fastapi import DaprActor  # noqa: E402
+
 
 actor_app = FastAPI(title="Warehouse Actor Service")
 actor_runtime = DaprActor(actor_app)
