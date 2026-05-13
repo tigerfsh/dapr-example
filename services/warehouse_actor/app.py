@@ -115,12 +115,14 @@ class ProductSalesActor(Actor, ProductSalesInterface):
 # Actor Service (FastAPI)
 # ============================================================
 
-from fastapi import FastAPI  # noqa: E402
-from dapr.ext.fastapi import DaprActor  # noqa: E402
-
+from fastapi import FastAPI, Body  # noqa: E402
+from dapr.ext.fastapi import DaprActor, DaprApp  # noqa: E402
 
 actor_app = FastAPI(title="Warehouse Actor Service")
 actor_runtime = DaprActor(actor_app)
+dapr_app = DaprApp(actor_app)
+
+STORE = "statestore"
 
 
 @actor_app.on_event("startup")
@@ -128,6 +130,68 @@ async def startup():
     await actor_runtime.register_actor(ShelfActor)
     await actor_runtime.register_actor(ProductSalesActor)
     log.info("Actors registered: ShelfActor, ProductSalesActor")
+
+
+@dapr_app.subscribe(pubsub=PUBSUB, topic="warehouse.command")
+def handle_warehouse_command(event_data=Body()):
+    """Handle Actor commands via pub/sub + direct state store (workaround for daprd 1.17 actor state bug)"""
+    if isinstance(event_data, dict) and "data" in event_data:
+        event_data = event_data["data"]
+    cmd = event_data.get("cmd", "?") if isinstance(event_data, dict) else "?"
+    print(f"[SUBSCRIBER] cmd={cmd}", flush=True)
+    try:
+        from dapr.clients import DaprClient
+        if cmd == "set_weight":
+            key = f"warehouse:shelf:{event_data['shelf_id']}:weight"
+            _dapr_save("statestore", key, event_data["weight"])
+        elif cmd == "set_temperature":
+            key = f"warehouse:shelf:{event_data['shelf_id']}:temp"
+            _dapr_save("statestore", key, event_data["temperature"])
+        elif cmd == "scan":
+            sid = event_data["shelf_id"]
+            product = event_data.get("product", "unknown")
+            views_key = f"warehouse:shelf:{sid}:views"
+            views_val = _dapr_get("statestore", views_key)
+            views = (views_val or 0) + 1
+            _dapr_save("statestore", views_key, views)
+            _dapr_save("statestore", f"warehouse:shelf:{sid}:last_scan", product)
+        elif cmd == "increment_sales":
+            key = f"warehouse:sales:{event_data['product_id']}:total"
+            total = (_dapr_get("statestore", key) or 0) + event_data.get("quantity", 1)
+            _dapr_save("statestore", key, total)
+    except Exception as e:
+        print(f"[SUBSCRIBER] ERROR: {e}", flush=True)
+        import traceback
+        traceback.print_exc()
+
+
+def _dapr_save(store, key, value):
+    from dapr.clients import DaprClient
+    with DaprClient() as c:
+        c.save_state(store_name=store, key=key, value=json.dumps(value))
+        print(f"[DBG] saved {key}={value}", flush=True)
+
+
+def _dapr_get(store, key):
+    from dapr.clients import DaprClient
+    with DaprClient() as c:
+        resp = c.get_state(store_name=store, key=key)
+        val = json.loads(resp.data) if resp.data else None
+        print(f"[DBG] get {key}={val}", flush=True)
+        return val
+
+
+@actor_app.get("/warehouse/state/{key:path}")
+def warehouse_read_state(key: str):
+    from dapr.clients import DaprClient
+    with DaprClient() as c:
+        resp = c.get_state(store_name=STORE, key=key)
+        if resp.data:
+            try:
+                return json.loads(resp.data)
+            except Exception:
+                return resp.data.decode()
+        return None
 
 
 if __name__ == "__main__":

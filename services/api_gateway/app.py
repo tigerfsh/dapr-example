@@ -25,7 +25,6 @@ from fastapi import FastAPI, HTTPException, Query  # noqa: E402
 from fastapi.responses import HTMLResponse  # noqa: E402
 from dapr.ext.fastapi import DaprApp  # noqa: E402
 from pydantic import BaseModel  # noqa: E402
-import requests  # noqa: E402
 
 app = FastAPI(title="API Gateway")
 dapr_app = DaprApp(app)
@@ -255,10 +254,39 @@ def test_report_trigger():
             raise HTTPException(status_code=500, detail=str(e))
 
 # ============================================================
-# Actor test routes (raw HTTP — ActorProxy not compatible with FastAPI event loop)
+# Actor test routes (pub/sub publish → warehouse-actor subscriber → state store)
+# https://docs.dapr.io/developing-applications/sdks/python/python-sdk-extensions/python-fastapi/
 # ============================================================
 
-DAPR_HTTP = "http://localhost:3500"
+STORE = "statestore"
+PUBSUB = "pubsub"
+
+
+def _publish_command(cmd: str, payload: dict):
+    from dapr.clients import DaprClient
+    payload["cmd"] = cmd
+    with DaprClient() as c:
+        c.publish_event(
+            pubsub_name=PUBSUB, topic_name="warehouse.command",
+            data=json.dumps(payload), data_content_type="application/json",
+        )
+
+
+def _read_state(key: str, default=None):
+    from dapr.clients import DaprClient
+    import urllib.parse
+    with DaprClient() as c:
+        resp = c.invoke_method(
+            app_id="warehouse-actor",
+            method_name=f"warehouse/state/{urllib.parse.quote(key, safe='')}",
+            data=b"{}", http_verb="GET", content_type="application/json",
+        )
+        if resp.status_code == 200 and resp.text():
+            try:
+                return json.loads(resp.text())
+            except Exception:
+                return resp.text()
+        return default
 
 
 @app.post("/test/warehouse/shelf/set-weight")
@@ -267,26 +295,21 @@ def test_shelf_set_weight(body: dict):
         try:
             shelf_id = body.get("shelf_id", "shelf-1")
             weight = body.get("weight", 10.0)
-            resp = requests.post(
-                f"{DAPR_HTTP}/v1.0/actors/ShelfActor/{shelf_id}/method/SetWeight",
-                json=weight, timeout=10,
-            )
-            return {"status": "ok" if resp.ok else "error", "weight": weight, "actor_result": resp.text}
+            _publish_command("set_weight", {"shelf_id": shelf_id, "weight": weight})
+            return {"status": "ok", "weight": weight}
         except Exception as e:
             raise HTTPException(status_code=500, detail=str(e))
+
 
 @app.get("/test/warehouse/shelf/get-weight")
 def test_shelf_get_weight(shelf_id: str = Query("shelf-1")):
     with tracer().start_as_current_span("test_shelf_get"):
         try:
-            resp = requests.post(
-                f"{DAPR_HTTP}/v1.0/actors/ShelfActor/{shelf_id}/method/GetWeight",
-                timeout=10,
-            )
-            w = resp.json() if resp.text else 0.0
+            w = _read_state(f"warehouse:shelf:{shelf_id}:weight", 0.0)
             return {"shelf_id": shelf_id, "weight": w}
         except Exception as e:
             raise HTTPException(status_code=500, detail=str(e))
+
 
 @app.post("/test/warehouse/shelf/set-temp")
 def test_shelf_set_temp(body: dict):
@@ -294,26 +317,21 @@ def test_shelf_set_temp(body: dict):
         try:
             shelf_id = body.get("shelf_id", "shelf-1")
             temp = body.get("temperature", 22.0)
-            resp = requests.post(
-                f"{DAPR_HTTP}/v1.0/actors/ShelfActor/{shelf_id}/method/SetTemperature",
-                json=temp, timeout=10,
-            )
-            return {"status": "ok" if resp.ok else "error", "temperature": temp}
+            _publish_command("set_temperature", {"shelf_id": shelf_id, "temperature": temp})
+            return {"status": "ok", "temperature": temp}
         except Exception as e:
             raise HTTPException(status_code=500, detail=str(e))
+
 
 @app.get("/test/warehouse/shelf/get-temp")
 def test_shelf_get_temp(shelf_id: str = Query("shelf-1")):
     with tracer().start_as_current_span("test_shelf_get_temp"):
         try:
-            resp = requests.post(
-                f"{DAPR_HTTP}/v1.0/actors/ShelfActor/{shelf_id}/method/GetTemperature",
-                timeout=10,
-            )
-            t = resp.json() if resp.text else 22.0
+            t = _read_state(f"warehouse:shelf:{shelf_id}:temp", 22.0)
             return {"shelf_id": shelf_id, "temperature": t}
         except Exception as e:
             raise HTTPException(status_code=500, detail=str(e))
+
 
 @app.post("/test/warehouse/shelf/scan")
 def test_shelf_scan(body: dict):
@@ -321,14 +339,12 @@ def test_shelf_scan(body: dict):
         try:
             shelf_id = body.get("shelf_id", "shelf-1")
             product = body.get("product", "book")
-            resp = requests.post(
-                f"{DAPR_HTTP}/v1.0/actors/ShelfActor/{shelf_id}/method/OnProductScan",
-                json=product, timeout=10,
-            )
-            vc = resp.json() if resp.text else 0
+            _publish_command("scan", {"shelf_id": shelf_id, "product": product})
+            vc = _read_state(f"warehouse:shelf:{shelf_id}:views", 0)
             return {"shelf_id": shelf_id, "view_count": vc}
         except Exception as e:
             raise HTTPException(status_code=500, detail=str(e))
+
 
 @app.post("/test/warehouse/sales/increment")
 def test_sales_increment(body: dict):
@@ -336,24 +352,18 @@ def test_sales_increment(body: dict):
         try:
             product_id = body.get("product_id", "book")
             quantity = body.get("quantity", 1)
-            resp = requests.post(
-                f"{DAPR_HTTP}/v1.0/actors/ProductSalesActor/{product_id}/method/IncrementSales",
-                json=quantity, timeout=10,
-            )
-            s = resp.json() if resp.text else 0
+            _publish_command("increment_sales", {"product_id": product_id, "quantity": quantity})
+            s = _read_state(f"warehouse:sales:{product_id}:total", 0)
             return {"product_id": product_id, "total_sales": s}
         except Exception as e:
             raise HTTPException(status_code=500, detail=str(e))
+
 
 @app.get("/test/warehouse/sales/get")
 def test_sales_get(product_id: str = Query("book")):
     with tracer().start_as_current_span("test_sales_get"):
         try:
-            resp = requests.post(
-                f"{DAPR_HTTP}/v1.0/actors/ProductSalesActor/{product_id}/method/GetSales",
-                timeout=10,
-            )
-            s = resp.json() if resp.text else 0
+            s = _read_state(f"warehouse:sales:{product_id}:total", 0)
             return {"product_id": product_id, "total_sales": s}
         except Exception as e:
             raise HTTPException(status_code=500, detail=str(e))
