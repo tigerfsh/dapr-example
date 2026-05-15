@@ -73,7 +73,7 @@ class ShelfActor(Actor, ShelfActorInterface, Remindable):
         log.info("Shelf %s view_count=%d", self.id.id, current)
         return current
 
-    async def receive_reminder(self, name, state, due_time, period):
+    async def receive_reminder(self, name, state, due_time, period, ttl=None):
         log.info("Reminder [%s] on shelf %s", name, self.id.id)
         if name == "health_check":
             temp = await self.get_temperature()
@@ -138,7 +138,6 @@ def handle_warehouse_command(event_data=Body()):
     if isinstance(event_data, dict) and "data" in event_data:
         event_data = event_data["data"]
     cmd = event_data.get("cmd", "?") if isinstance(event_data, dict) else "?"
-    print(f"[SUBSCRIBER] cmd={cmd}", flush=True)
     try:
         from dapr.clients import DaprClient
         if cmd == "set_weight":
@@ -149,36 +148,30 @@ def handle_warehouse_command(event_data=Body()):
             _dapr_save("statestore", key, event_data["temperature"])
         elif cmd == "scan":
             sid = event_data["shelf_id"]
-            product = event_data.get("product", "unknown")
             views_key = f"warehouse:shelf:{sid}:views"
             views_val = _dapr_get("statestore", views_key)
             views = (views_val or 0) + 1
             _dapr_save("statestore", views_key, views)
-            _dapr_save("statestore", f"warehouse:shelf:{sid}:last_scan", product)
+            _dapr_save("statestore", f"warehouse:shelf:{sid}:last_scan", event_data.get("product", "unknown"))
         elif cmd == "increment_sales":
             key = f"warehouse:sales:{event_data['product_id']}:total"
             total = (_dapr_get("statestore", key) or 0) + event_data.get("quantity", 1)
             _dapr_save("statestore", key, total)
     except Exception as e:
-        print(f"[SUBSCRIBER] ERROR: {e}", flush=True)
-        import traceback
-        traceback.print_exc()
+        log.error("warehouse.command handler failed: %s", e)
 
 
 def _dapr_save(store, key, value):
     from dapr.clients import DaprClient
     with DaprClient() as c:
         c.save_state(store_name=store, key=key, value=json.dumps(value))
-        print(f"[DBG] saved {key}={value}", flush=True)
 
 
 def _dapr_get(store, key):
     from dapr.clients import DaprClient
     with DaprClient() as c:
         resp = c.get_state(store_name=store, key=key)
-        val = json.loads(resp.data) if resp.data else None
-        print(f"[DBG] get {key}={val}", flush=True)
-        return val
+        return json.loads(resp.data) if resp.data else None
 
 
 @actor_app.get("/warehouse/state/{key:path}")

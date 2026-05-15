@@ -264,12 +264,14 @@ PUBSUB = "pubsub"
 
 def _publish_command(cmd: str, payload: dict):
     from dapr.clients import DaprClient
+    import time
     payload["cmd"] = cmd
     with DaprClient() as c:
         c.publish_event(
             pubsub_name=PUBSUB, topic_name="warehouse.command",
             data=json.dumps(payload), data_content_type="application/json",
         )
+    time.sleep(0.5)
 
 
 def _read_state(key: str, default=None):
@@ -364,6 +366,106 @@ def test_sales_get(product_id: str = Query("book")):
     with tracer().start_as_current_span("test_sales_get"):
         try:
             s = _read_state(f"warehouse:sales:{product_id}:total", 0)
+            return {"product_id": product_id, "total_sales": s}
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=str(e))
+
+
+# ============================================================
+# Native Actor HTTP invoke routes (test real Actor pattern)
+# ============================================================
+
+DAPR_ACTORS = "http://localhost:3500/v1.0/actors"
+
+
+def _actor_call(actor_type: str, actor_id: str, method: str, data=None):
+    import requests
+    url = f"{DAPR_ACTORS}/{actor_type}/{actor_id}/method/{method}"
+    if data is not None:
+        resp = requests.post(url, json=data, timeout=10)
+    else:
+        resp = requests.post(url, timeout=10)
+    return resp
+
+
+@app.post("/test/warehouse/native/shelf/set-weight")
+def test_native_shelf_set_weight(body: dict):
+    with tracer().start_as_current_span("native_shelf_weight"):
+        try:
+            shelf_id = body.get("shelf_id", "shelf-1")
+            weight = body.get("weight", 10.0)
+            resp = _actor_call("ShelfActor", shelf_id, "SetWeight", weight)
+            return {"status": "ok" if resp.ok else "error", "weight": weight, "actor_result": resp.text}
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.get("/test/warehouse/native/shelf/get-weight")
+def test_native_shelf_get_weight(shelf_id: str = Query("shelf-1")):
+    with tracer().start_as_current_span("native_shelf_get"):
+        try:
+            resp = _actor_call("ShelfActor", shelf_id, "GetWeight")
+            w = resp.json() if resp.ok else 0.0
+            return {"shelf_id": shelf_id, "weight": w}
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/test/warehouse/native/shelf/set-temp")
+def test_native_shelf_set_temp(body: dict):
+    with tracer().start_as_current_span("native_shelf_temp"):
+        try:
+            shelf_id = body.get("shelf_id", "shelf-1")
+            temp = body.get("temperature", 22.0)
+            resp = _actor_call("ShelfActor", shelf_id, "SetTemperature", temp)
+            return {"status": "ok" if resp.ok else "error", "temperature": temp}
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.get("/test/warehouse/native/shelf/get-temp")
+def test_native_shelf_get_temp(shelf_id: str = Query("shelf-1")):
+    with tracer().start_as_current_span("native_shelf_get_temp"):
+        try:
+            resp = _actor_call("ShelfActor", shelf_id, "GetTemperature")
+            t = resp.json() if resp.ok else 22.0
+            return {"shelf_id": shelf_id, "temperature": t}
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/test/warehouse/native/shelf/scan")
+def test_native_shelf_scan(body: dict):
+    with tracer().start_as_current_span("native_shelf_scan"):
+        try:
+            shelf_id = body.get("shelf_id", "shelf-1")
+            product = body.get("product", "book")
+            resp = _actor_call("ShelfActor", shelf_id, "OnProductScan", product)
+            vc = resp.json() if resp.ok else 0
+            return {"shelf_id": shelf_id, "view_count": vc}
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/test/warehouse/native/sales/increment")
+def test_native_sales_increment(body: dict):
+    with tracer().start_as_current_span("native_sales_inc"):
+        try:
+            product_id = body.get("product_id", "book")
+            quantity = body.get("quantity", 1)
+            resp = _actor_call("ProductSalesActor", product_id, "IncrementSales", quantity)
+            s = resp.json() if resp.ok else 0
+            return {"product_id": product_id, "total_sales": s}
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.get("/test/warehouse/native/sales/get")
+def test_native_sales_get(product_id: str = Query("book")):
+    with tracer().start_as_current_span("native_sales_get"):
+        try:
+            resp = _actor_call("ProductSalesActor", product_id, "GetSales")
+            s = resp.json() if resp.ok else 0
             return {"product_id": product_id, "total_sales": s}
         except Exception as e:
             raise HTTPException(status_code=500, detail=str(e))
