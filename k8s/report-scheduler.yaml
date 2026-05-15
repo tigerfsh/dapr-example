@@ -13,19 +13,26 @@ spec:
       labels:
         app: report-scheduler
       annotations:
-        dapr.io/enabled: "true"
-        dapr.io/app-id: "report-scheduler"
-        dapr.io/app-port: "8005"
-        dapr.io/app-protocol: "http"
-        dapr.io/config: "dapr-config"
-        dapr.io/log-as-json: "true"
+        dapr.io/enabled: 'true'
+        dapr.io/app-id: report-scheduler
+        dapr.io/app-port: '8005'
+        dapr.io/app-protocol: http
+        dapr.io/config: dapr-config
+        dapr.io/log-as-json: 'true'
     spec:
       containers:
-        - name: report-scheduler
-          image: localhost/dapr-demo/report-scheduler:v2
-          imagePullPolicy: IfNotPresent
-          ports:
-            - containerPort: 8005
+      - name: report-scheduler
+        image: localhost/dapr-demo/report-scheduler:v2
+        imagePullPolicy: IfNotPresent
+        ports:
+        - containerPort: 8005
+        resources:
+          limits:
+            cpu: 500m
+            memory: 256Mi
+          requests:
+            cpu: 100m
+            memory: 128Mi
 ---
 apiVersion: v1
 kind: Service
@@ -36,5 +43,5 @@ spec:
   selector:
     app: report-scheduler
   ports:
-    - port: 8005
-      targetPort: 8005
+  - port: 8005
+    targetPort: 8005

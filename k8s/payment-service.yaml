@@ -13,22 +13,29 @@ spec:
       labels:
         app: payment-service
       annotations:
-        dapr.io/enabled: "true"
-        dapr.io/app-id: "payment-service"
-        dapr.io/app-port: "50051"
-        dapr.io/app-protocol: "grpc"
-        dapr.io/config: "dapr-config"
-        dapr.io/log-as-json: "true"
+        dapr.io/enabled: 'true'
+        dapr.io/app-id: payment-service
+        dapr.io/app-port: '50051'
+        dapr.io/app-protocol: grpc
+        dapr.io/config: dapr-config
+        dapr.io/log-as-json: 'true'
     spec:
       containers:
-        - name: payment-service
-          image: localhost/dapr-demo/payment-service:v2
-          imagePullPolicy: IfNotPresent
-          ports:
-            - containerPort: 50051
-          env:
-            - name: DAPR_GRPC_ENDPOINT
-              value: "127.0.0.1:50001"
+      - name: payment-service
+        image: localhost/dapr-demo/payment-service:v2
+        imagePullPolicy: IfNotPresent
+        ports:
+        - containerPort: 50051
+        env:
+        - name: DAPR_GRPC_ENDPOINT
+          value: 127.0.0.1:50001
+        resources:
+          limits:
+            cpu: 500m
+            memory: 256Mi
+          requests:
+            cpu: 100m
+            memory: 128Mi
 ---
 apiVersion: v1
 kind: Service
@@ -39,5 +46,5 @@ spec:
   selector:
     app: payment-service
   ports:
-    - port: 50051
-      targetPort: 50051
+  - port: 50051
+    targetPort: 50051

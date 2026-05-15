@@ -13,19 +13,26 @@ spec:
       labels:
         app: warehouse-actor
       annotations:
-        dapr.io/enabled: "true"
-        dapr.io/app-id: "warehouse-actor"
-        dapr.io/app-port: "8004"
-        dapr.io/app-protocol: "http"
-        dapr.io/config: "dapr-config"
-        dapr.io/log-as-json: "true"
+        dapr.io/enabled: 'true'
+        dapr.io/app-id: warehouse-actor
+        dapr.io/app-port: '8004'
+        dapr.io/app-protocol: http
+        dapr.io/config: dapr-config
+        dapr.io/log-as-json: 'true'
     spec:
       containers:
-        - name: warehouse-actor
-          image: localhost/dapr-demo/warehouse-actor:v2
-          imagePullPolicy: IfNotPresent
-          ports:
-            - containerPort: 8004
+      - name: warehouse-actor
+        image: localhost/dapr-demo/warehouse-actor:v2
+        imagePullPolicy: IfNotPresent
+        ports:
+        - containerPort: 8004
+        resources:
+          limits:
+            cpu: 500m
+            memory: 256Mi
+          requests:
+            cpu: 100m
+            memory: 128Mi
 ---
 apiVersion: v1
 kind: Service
@@ -36,5 +43,5 @@ spec:
   selector:
     app: warehouse-actor
   ports:
-    - port: 8004
-      targetPort: 8004
+  - port: 8004
+    targetPort: 8004
